@@ -8,6 +8,10 @@ export interface SyncHighlight {
   note?: string;
   /** ISO datetime. */
   createdAt?: string;
+  /** For a page read more than once: which reading (1 for the first), and
+   *  when that reading began (ISO datetime). */
+  reading?: number;
+  readAt?: string;
 }
 
 /** One page, as the backend's export sends it (backend/src/services/export/render.ts). */
@@ -81,6 +85,9 @@ function blockquote(text: string): string {
     .join('\n');
 }
 
+const ORDINALS = ['First', 'Second', 'Third', 'Fourth', 'Fifth', 'Sixth', 'Seventh', 'Eighth'];
+const readingName = (n: number) => `${ORDINALS[n - 1] ?? `${n}th`} reading`;
+
 /** The synced part of a note, markers included. */
 export function renderRegion(source: SyncSource): string {
   const out = [START_LINE, `# ${mdLine(displayTitle(source))}`, ''];
@@ -97,7 +104,15 @@ export function renderRegion(source: SyncSource): string {
   out.push(...meta.map((line) => `- ${line}`));
 
   if (source.highlights.length > 0) out.push('', '## Highlights');
+  // A page read more than once: its highlights under a heading per reading.
+  // They arrive in the order they were made, so each reading's are together.
+  let reading: number | undefined;
   for (const highlight of source.highlights) {
+    if (highlight.reading && highlight.reading !== reading) {
+      reading = highlight.reading;
+      const when = day(highlight.readAt);
+      out.push('', `### ${readingName(reading)}${when ? ` · ${when}` : ''}`);
+    }
     out.push('', highlight.text.trim() ? blockquote(highlight.text) : '> …');
     if (highlight.note?.trim()) {
       const [first, ...rest] = highlight.note.trim().split('\n');

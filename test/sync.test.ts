@@ -49,6 +49,22 @@ describe('render', () => {
     expect(region.endsWith(REGION_END)).toBe(true);
   });
 
+  it("groups a reread page's highlights by reading", () => {
+    const region = renderRegion({
+      kind: 'save',
+      title: 'Reread',
+      highlights: [
+        { text: 'then', reading: 1, readAt: '2026-03-01T00:00:00.000Z' },
+        { text: 'also then', reading: 1, readAt: '2026-03-01T00:00:00.000Z' },
+        { text: 'now', reading: 2, readAt: '2026-05-01T00:00:00.000Z' },
+      ],
+    });
+    expect(region).toContain(
+      '### First reading · 2026-03-01\n\n> then\n\n> also then\n\n### Second reading · 2026-05-01\n\n> now'
+    );
+    expect(renderRegion(paper)).not.toContain('reading');
+  });
+
   it('escapes list, rule and math starts', () => {
     expect(mdText('- item\n---\n1. one\n$x$')).toBe('\\- item\n\\---\n1\\. one\n\\$x\\$');
   });
