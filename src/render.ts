@@ -41,10 +41,12 @@ const START_LINE = `${REGION_START} · Skyreader keeps this part up to date. Wri
 const day = (iso: string | undefined) => iso?.slice(0, 10);
 
 // The reader's own calendar day for a moment: something read at 8am in Tokyo
-// is that day's reading, not the day before's in UTC. (`day` stays for
-// publishedAt, which can be a bare date that parsing would shift a day.)
+// is that day's reading, not the day before's in UTC. Only a time with an
+// offset is converted; a bare date (which parsing would shift a day) or a
+// time without a zone is kept as sent.
+const ZONED = /T.*(Z|[+-]\d\d:?\d\d)$/i;
 function localDay(iso: string | undefined): string | undefined {
-  if (!iso) return undefined;
+  if (!iso || !ZONED.test(iso)) return day(iso);
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return day(iso);
   const pad = (n: number) => String(n).padStart(2, '0');
@@ -116,7 +118,7 @@ export function renderRegion(source: SyncSource): string {
   if (source.arxivId) {
     meta.push(`arXiv: ${mdLink(source.arxivId, `https://arxiv.org/abs/${source.arxivId}`)}`);
   }
-  if (source.publishedAt) meta.push(`Published: ${day(source.publishedAt)}`);
+  if (source.publishedAt) meta.push(`Published: ${localDay(source.publishedAt)}`);
   if (source.savedAt) meta.push(`Saved: ${localDay(source.savedAt)}`);
   out.push(...meta.map((line) => `- ${line}`));
 
@@ -166,7 +168,7 @@ export function frontmatterFor(source: SyncSource): Record<string, string | unde
     url: source.url,
     doi: source.doi,
     arxiv: source.arxivId,
-    published: day(source.publishedAt),
+    published: localDay(source.publishedAt),
     saved: localDay(source.savedAt),
     skyreader_id: source.id,
   };

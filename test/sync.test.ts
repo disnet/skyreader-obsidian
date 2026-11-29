@@ -1,9 +1,4 @@
 import { describe, expect, it } from 'vitest';
-
-// Dates in a note are the reader's own days; pin a zone well ahead of UTC.
-// (Node reads TZ when it changes. No @types/node here, hence the declare.)
-declare const process: { env: Record<string, string | undefined> };
-process.env.TZ = 'Asia/Tokyo';
 import {
   frontmatterFor,
   mdText,
@@ -89,12 +84,21 @@ describe('render', () => {
     const region = renderRegion({
       kind: 'save',
       savedAt: '2026-03-01T23:30:00.000Z',
-      publishedAt: '2026-03-01',
+      publishedAt: '2026-03-01T23:00:00+00:00',
       highlights: [{ text: 'x', reading: 2, readAt: '2026-03-01T23:30:00.000Z' }],
     });
     expect(region).toContain('### Second reading · 2026-03-02');
     expect(region).toContain('- Saved: 2026-03-02');
-    expect(region).toContain('- Published: 2026-03-01');
+    expect(region).toContain('- Published: 2026-03-02');
+    // A bare date, or a time with no zone, is kept as sent.
+    const bare = renderRegion({
+      kind: 'save',
+      publishedAt: '2026-03-01',
+      savedAt: '2026-03-01 23:30:00',
+      highlights: [],
+    });
+    expect(bare).toContain('- Published: 2026-03-01');
+    expect(bare).toContain('- Saved: 2026-03-01');
   });
 
   it('escapes list, rule and math starts', () => {
@@ -260,22 +264,45 @@ describe('runSync', () => {
     const saved = {
       cursor: 500,
       scopeKey: 'everything',
-      notes: { 'saved:kept': 'Reading/Kept.md', 'saved:gone': 'Reading/Deleted.md' },
+      notes: {
+        'saved:kept': 'Reading/Kept.md',
+        'saved:gone': 'Reading/Deleted.md',
+        'saved:back': 'Reading/Back.md',
+      },
     };
     const state: SyncState = { ...emptyState(), ...saved };
-    const page = (id: string): SyncSource => ({ ...paper, id, keys: [id], title: id });
+    const page = (id: string, createdAt = '1970-01-01T00:01:00.000Z'): SyncSource => ({
+      ...paper,
+      id,
+      keys: [id],
+      title: id,
+      highlights: [{ text: 'x', createdAt }],
+    });
     const { fetch, urls } = server([
-      { cursor: 600, sources: [page('saved:kept'), page('saved:gone'), page('saved:new')] },
+      {
+        cursor: 600,
+        sources: [
+          page('saved:kept'),
+          page('saved:gone'),
+          // Deleted too, but highlighted since the last sync (cursor 500s).
+          page('saved:back', '1970-01-01T00:08:30.000Z'),
+          page('saved:new'),
+        ],
+      },
       { cursor: 700, sources: [] },
     ]);
     await runSync(fetch, store, settings, state);
     await runSync(fetch, store, settings, state);
     expect(urls).toEqual([syncUrl(settings, 0), syncUrl(settings, 600)]);
     expect(state.renderVersion).toBe(RENDER_VERSION);
-    // The kept note is rewritten, the new page gets a note, and the note the
-    // reader deleted isn't brought back.
+    // The kept note is rewritten and the new page gets a note. A note the
+    // reader deleted comes back only when its page has a new highlight.
     expect(files.get('Reading/Kept.md')).toContain('# saved:kept');
-    expect([...files.keys()].sort()).toEqual(['Reading/Kept.md', 'Reading/saved new.md']);
+    expect([...files.keys()].sort()).toEqual([
+      'Reading/Kept.md',
+      'Reading/saved back.md',
+      'Reading/saved new.md',
+    ]);
   });
 
   it('says what to fix when the server refuses', async () => {
