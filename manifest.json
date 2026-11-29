@@ -1,7 +1,7 @@
 {
   "id": "skyreader",
   "name": "Skyreader",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "minAppVersion": "1.13.0",
   "description": "Keep your Skyreader highlights and notes in your vault, one note per article, with citation details.",
   "author": "Skyreader",
