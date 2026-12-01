@@ -40,6 +40,19 @@ const START_LINE = `${REGION_START} · Skyreader keeps this part up to date. Wri
 
 const day = (iso: string | undefined) => iso?.slice(0, 10);
 
+// The reader's own calendar day for a moment: something read at 8am in Tokyo
+// is that day's reading, not the day before's in UTC. Only a time with an
+// offset is converted; a bare date (which parsing would shift a day) or a
+// time without a zone is kept as sent.
+const ZONED = /T.*(Z|[+-]\d\d:?\d\d)$/i;
+function localDay(iso: string | undefined): string | undefined {
+  if (!iso || !ZONED.test(iso)) return day(iso);
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return day(iso);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
 function hostOf(url: string | undefined): string | undefined {
   if (!url) return undefined;
   try {
@@ -86,7 +99,13 @@ function blockquote(text: string): string {
 }
 
 const ORDINALS = ['First', 'Second', 'Third', 'Fourth', 'Fifth', 'Sixth', 'Seventh', 'Eighth'];
-const readingName = (n: number) => `${ORDINALS[n - 1] ?? `${n}th`} reading`;
+function ordinal(n: number): string {
+  if (ORDINALS[n - 1]) return ORDINALS[n - 1];
+  // 21st, 22nd, 23rd, but 11th, 12th, 13th.
+  const teen = n % 100 >= 11 && n % 100 <= 13;
+  return `${n}${teen ? 'th' : (['th', 'st', 'nd', 'rd'][n % 10] ?? 'th')}`;
+}
+const readingName = (n: number) => `${ordinal(n)} reading`;
 
 /** The synced part of a note, markers included. */
 export function renderRegion(source: SyncSource): string {
@@ -99,8 +118,8 @@ export function renderRegion(source: SyncSource): string {
   if (source.arxivId) {
     meta.push(`arXiv: ${mdLink(source.arxivId, `https://arxiv.org/abs/${source.arxivId}`)}`);
   }
-  if (source.publishedAt) meta.push(`Published: ${day(source.publishedAt)}`);
-  if (source.savedAt) meta.push(`Saved: ${day(source.savedAt)}`);
+  if (source.publishedAt) meta.push(`Published: ${localDay(source.publishedAt)}`);
+  if (source.savedAt) meta.push(`Saved: ${localDay(source.savedAt)}`);
   out.push(...meta.map((line) => `- ${line}`));
 
   if (source.highlights.length > 0) out.push('', '## Highlights');
@@ -110,7 +129,7 @@ export function renderRegion(source: SyncSource): string {
   for (const highlight of source.highlights) {
     if (highlight.reading && highlight.reading !== reading) {
       reading = highlight.reading;
-      const when = day(highlight.readAt);
+      const when = localDay(highlight.readAt);
       out.push('', `### ${readingName(reading)}${when ? ` · ${when}` : ''}`);
     }
     out.push('', highlight.text.trim() ? blockquote(highlight.text) : '> …');
@@ -149,8 +168,8 @@ export function frontmatterFor(source: SyncSource): Record<string, string | unde
     url: source.url,
     doi: source.doi,
     arxiv: source.arxivId,
-    published: day(source.publishedAt),
-    saved: day(source.savedAt),
+    published: localDay(source.publishedAt),
+    saved: localDay(source.savedAt),
     skyreader_id: source.id,
   };
 }

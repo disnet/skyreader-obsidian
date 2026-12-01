@@ -31,8 +31,20 @@ export interface SyncState {
   scopeKey: string;
   /** Every key a page goes by → its note's path. */
   notes: Record<string, string>;
+  /** The RENDER_VERSION the notes were written with; absent before 0.1.4. */
+  renderVersion?: number;
 }
 
+/**
+ * Bump when a note's synced part renders differently for the same data
+ * (0.1.3's reading headings, say). The next sync then starts over, so notes
+ * written before pick up the change instead of waiting for their page to
+ * change. A sync writes only notes whose text changed, so this is cheap.
+ */
+export const RENDER_VERSION = 1;
+
+// No renderVersion here: a state saved before it existed is spread over this
+// on load, and must read as older, not current.
 export const emptyState = (): SyncState => ({ cursor: 0, scopeKey: '', notes: {} });
 
 export interface SyncResult {
@@ -125,11 +137,22 @@ async function applySource(
   state: SyncState,
   settings: SyncSettings,
   source: SyncSource,
-  result: SyncResult
+  result: SyncResult,
+  /** Re-rendering after an update: the cursor (seconds) before it started over. */
+  rerenderSince: number | undefined
 ): Promise<void> {
   const keys = source.keys?.length ? source.keys : source.id ? [source.id] : [];
   if (keys.length === 0) return;
   const known = keys.map((k) => state.notes[k]).find((p) => p && store.exists(p));
+  // Re-rendering after an update rewrites the notes there are; a note the
+  // reader deleted stays deleted, unless the page has a new highlight since,
+  // which would have brought it back anyway.
+  if (rerenderSince !== undefined && !known && keys.some((k) => state.notes[k])) {
+    const fresh = source.highlights.some(
+      (h) => h.createdAt && Date.parse(h.createdAt) >= rerenderSince * 1000
+    );
+    if (!fresh) return;
+  }
   const region = renderRegion(source);
   let path = known;
   if (path) {
@@ -164,7 +187,9 @@ export async function runSync(
   state: SyncState
 ): Promise<SyncResult> {
   const key = scopeKey(settings);
-  if (state.scopeKey !== key) {
+  const rerenderSince =
+    state.scopeKey === key && state.renderVersion !== RENDER_VERSION ? state.cursor : undefined;
+  if (state.scopeKey !== key || rerenderSince !== undefined) {
     state.cursor = 0;
     state.scopeKey = key;
   }
@@ -183,12 +208,13 @@ export async function runSync(
     // One page that can't be written mustn't hold the rest back every sync;
     // it's written again the next time it changes.
     try {
-      await applySource(store, state, settings, source, result);
+      await applySource(store, state, settings, source, result, rerenderSince);
     } catch (err) {
       console.error('[skyreader] could not write a note', source.id, err);
       result.failed++;
     }
   }
   state.cursor = body.cursor;
+  state.renderVersion = RENDER_VERSION;
   return result;
 }
